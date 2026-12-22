@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# PyInstaller output (the .exe goes into the submission zip, not git)
+build/
+dist/
+
+# Run-time logs
+logs/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Course material and papers: link to them, do not republish
+*.docx
+*.pdf
