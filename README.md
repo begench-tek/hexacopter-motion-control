@@ -22,6 +22,7 @@ program to launch yet; `main.py` is a placeholder.
     pip install -r requirements-dev.txt
 
     python -m pytest                  run the tests
+    python tools/watch.py             watch a scripted flight in the terminal
     python tools/plots.py --help      figures and timing measurements
 
 ## Parts
