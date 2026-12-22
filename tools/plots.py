@@ -31,9 +31,8 @@ from hmc.shared import Command, Config, Params
 from hmc.simulator import FlightCore, Simulator
 
 OUT = ROOT / "figures"
-# Black only, for the report: series differ by line style and marker.
-INK, MUTED, GRID = "#000000", "#000000", "#dddddd"
-SETPOINT = "#999999"
+BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
+INK, MUTED, GRID = "#191919", "#666666", "#e4e4e4"
 
 plt.rcParams.update({
     "font.size": 10, "text.color": INK, "axes.labelcolor": MUTED,
@@ -41,7 +40,7 @@ plt.rcParams.update({
     "axes.spines.top": False, "axes.spines.right": False,
     "axes.grid": True, "axes.axisbelow": True, "grid.color": GRID,
     "grid.linewidth": 0.8, "xtick.color": MUTED, "ytick.color": MUTED,
-    "lines.linewidth": 1.8, "lines.markersize": 7, "legend.frameon": False,
+    "lines.linewidth": 2, "lines.markersize": 7, "legend.frameon": False,
     "figure.constrained_layout.use": True, "savefig.dpi": 200,
 })
 
@@ -72,9 +71,9 @@ def integrators():
               for step in (euler_step, rk4_step)]
     for h, e, r in zip(steps, *errors):
         print(f"{h * 1e3:7.0f} {e:12.2e} {r:12.2e}")
-    for error, style, name in zip(errors, ("o-", "s--"),
+    for error, color, name in zip(errors, (BLUE, ORANGE),
                                   ("Euler, order 1", "RK4, order 4")):
-        ax.loglog([h * 1e3 for h in steps], error, style, color=INK, label=name)
+        ax.loglog([h * 1e3 for h in steps], error, "o-", color=color, label=name)
     ax.set_xticks([5, 10, 20, 50], ["5", "10", "20", "50"])
     ax.minorticks_off()
     ax.set(xlabel="Modelling step, ms", ylabel="Position error after 2 s, m",
@@ -97,14 +96,14 @@ def pid():
         core.apply(command)
 
     fig, (top, bottom) = plt.subplots(2, 1, figsize=(6, 5), sharex=True)
-    top.axhline(target[0], color=SETPOINT, linewidth=1)
-    top.plot(t, [s[2] for s in rows], color=INK)
+    top.axhline(target[0], color=MUTED, linewidth=1)
+    top.plot(t, [s[2] for s in rows], color=BLUE)
     top.set(ylabel="Altitude z, m", title="Altitude (gray: setpoint)")
-    for i, (name, style) in enumerate((("roll", "-"), ("pitch", "--"),
-                                       ("yaw", ":"))):
-        bottom.axhline(math.degrees(target[1 + i]), color=SETPOINT, linewidth=1)
+    for i, (name, color) in enumerate((("roll", BLUE), ("pitch", ORANGE),
+                                       ("yaw", AQUA))):
+        bottom.axhline(math.degrees(target[1 + i]), color=MUTED, linewidth=1)
         values = [math.degrees(s[6 + i]) for s in rows]
-        bottom.plot(t, values, style, color=INK, label=name)
+        bottom.plot(t, values, color=color, label=name)
         bottom.annotate(name, (t[-1], values[-1]), xytext=(4, 4),
                         textcoords="offset points", ha="right")
     bottom.set(xlabel="Time, s", ylabel="Angle, deg",
@@ -146,18 +145,14 @@ def timing(seconds, load):
         print(f"{key:10s} median {v['median']:.3f}  99% {v['p99']:.3f}  "
               f"max {v['max']:.3f} ms")
 
-    timing_figure([(r[0], r[3] * 1e3) for r in sim.timing_rows()],
-                  s["period_ms"], load, name)
-
-
-def timing_figure(points, period, load, name):
-    """Response time of every release; points are (time s, response ms)."""
+    rows = sim.timing_rows()
     fig, ax = plt.subplots(figsize=(6, 3.4))
-    ax.plot(*zip(*points), ".", color=INK, markersize=3)
-    ax.axhline(period, color=INK, linewidth=1)
-    ax.annotate(f"deadline {period:g} ms", (0, period), xytext=(0, 4),
-                textcoords="offset points")
-    ax.set_ylim(0, max(period * 1.15, 1.1 * max(y for _, y in points)))
+    ax.plot([r[0] for r in rows], [r[3] * 1e3 for r in rows], ".", color=BLUE,
+            markersize=4)
+    ax.axhline(s["period_ms"], color=INK, linewidth=1)
+    ax.annotate(f"deadline {s['period_ms']:g} ms", (0, s["period_ms"]),
+                xytext=(0, 4), textcoords="offset points")
+    ax.set_ylim(0, max(s["period_ms"] * 1.15, s["response"]["max"] * 1.1))
     ax.set(xlabel="Time, s", ylabel="Response time, ms",
            title=f"T1: release to finish, {load:g} ms drawing load")
     save(fig, f"{name}.png")
