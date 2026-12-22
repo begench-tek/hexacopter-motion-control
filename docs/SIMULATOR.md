@@ -6,6 +6,8 @@ The equations are in [MODEL.md](MODEL.md).
 ## Using it from the GUI (members B and C)
 
 ```python
+from dataclasses import replace
+
 from hmc.shared import Command, Config, hover_command, validate
 from hmc.simulator import Simulator
 
@@ -14,6 +16,7 @@ sim = Simulator(config)          # raises ValueError if the config is invalid
 sim.start()                      # new flight from the initial state, hovering
 sim.set_command(Command(thrust=26.0, tau=(0.018, 0, 0)))
 state = sim.get_state()          # newest State; quick, call it every frame
+sim.set_params(replace(state.params, m=3.0))   # change the vehicle in flight
 sim.stop()                       # always call it before closing the window
 sim.save_timing_log("logs/t1.csv")
 ```
@@ -23,6 +26,12 @@ sim.save_timing_log("logs/t1.csv")
   command without that torque.
 - `state.status` is `"stopped"`, `"running"` or `"crashed"`. After a crash, show
   `state.message` to the user.
+- Show `state.missed` (deadlines missed) and the current `state.params` on screen.
+- `set_params()` raises `ValueError` for bad values and lasts until the next
+  `start()`. It changes the vehicle only: the controller, and the hover thrust from
+  `hover_command(config.params)`, keep the original values. So a heavier vehicle
+  sinks in manual mode; in AUTO it drops a little and the I term brings it back.
+  AUTO can lift up to twice the original weight.
 - With damping on, a constant torque leads to a constant rotation rate:
   `tau = 3.75 * I * rate`. For 1 rad/s use about 0.018 N m for roll and pitch and
   0.033 N m for yaw. Releasing the key stops the rotation; it does **not** level
@@ -73,7 +82,8 @@ GUI. A single long call inside Qt could also hold T1 for more than 5 ms.
 - **Why a separate thread?** So that a slow frame delays T1 by a few milliseconds
   and not by the whole frame.
 - **What does the lock protect?** One reference to the newest `State` and one to the
-  newest `Command`. It is held only for the assignment.
+  newest `Command`. The vehicle
+  parameters are shared the same way. It is held only for the assignment.
 - **Why does Euler exist if RK4 is better?** The task asks for both. Euler is
   cheaper per step, but at 5 ms its error is 0.07 m where RK4's is 1e-10 m.
 - **Why the integral term?** With a controller mass 10% too low, PD settles more

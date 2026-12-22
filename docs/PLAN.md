@@ -29,6 +29,9 @@ Bonus for an automatic controller: +10%.
 | R13 | Report with all required sections | all |
 | R14 | One zip, `CMSE443-Group18-Submission.zip` (contents in section 10) | C |
 | R15 | Live demo and individual questions | all |
+| R16 | Change parameters (at least mass) during the flight, with a visible effect | A (simulator, done), C (control) |
+| R17 | Missed deadlines counted and shown on screen | A (counter, done), B (display) |
+| R18 | 5-10 slides, every member presents a part | all |
 
 ## 2. Architecture
 
@@ -80,6 +83,7 @@ class Simulator:
     def start(self) -> None: ...
     def stop(self) -> None: ...
     def set_command(self, c: Command) -> None: ...
+    def set_params(self, p: Params) -> None: ...   # during the flight
     def get_state(self) -> State: ...
 
 # hmc/view.py (B)
@@ -159,7 +163,7 @@ member could write their own modules), conclusion, references, source appendix.
 | Thu 24 Dec | T1 thread, logs | flight data, table, vehicle | flight window, keyboard | **first flight with the real simulator** |
 | Fri 25 Dec | PID, plots | clouds, parameter panel | integration, `.exe` | every requirement works |
 | Sat 26 Dec | Windows timing run | fixes, screenshots | `.exe` on a clean PC | **feature freeze** |
-| Sun 27 Dec | report, rehearsal | report, rehearsal | report, zip, rehearsal | uploaded in the evening |
+| Sun 27 Dec | report, slides, rehearsal | report, slides, rehearsal | report, slides, zip, rehearsal | uploaded in the evening |
 | Mon 28 Dec | demo | demo | demo | morning: check the demo laptop; 14:30 CMPE230 |
 
 If we fall behind, cut in this order: PID integral term, clouds detail, vehicle
@@ -210,6 +214,35 @@ Only **one** member uploads. File name: `CMSE443-Group18-Submission.zip`.
 - [ ] Windows executable, libraries and any files needed to install and run
 - [ ] User's guide: how to install and run
 - [ ] Zip downloaded back from Teams, unpacked on another PC, program starts
+
+## 11. Demo
+
+About 20 minutes per group, all members present when the group is called. Graded
+out of 100, separately from the report; the bonus can raise it to 110.
+
+| Part | Points | Prepared by |
+|---|---|---|
+| Simulator | 20 | A |
+| Real-time timing: about 50 ms refresh, separate time steps, no missed deadlines, protected data | 25 | A, B |
+| Visualization | 15 | B |
+| User interface | 10 | C |
+| Slides, individual, 3-5 min | 5 | all |
+| Code explanation, individual | 10 | all |
+| Questions, individual, up to 3 | 15 | all |
+| Bonus: automatic controller | +10 | A |
+
+**Slides (8, about 30 s each):** title and roles (C); task and architecture (C);
+model (A); Euler and RK4 (A); T1 timing and shared data (A); FPV and table (B);
+controls and setup (C); results and limits (B).
+
+**Live demo:**
+
+1. Start with the defaults, fly by hand: climb, forward, turn, stop.
+2. Hover, then change the mass to 3 kg in flight: the vehicle sinks.
+3. The same in AUTO: it drops a little, then returns to its altitude.
+4. AUTO with both time steps at 0.5 s, to z = 15 m and yaw 0.5 rad: Euler crashes,
+   RK4 settles.
+5. Point at the missed-deadline counter and the frame rate.
 
 ## References
 

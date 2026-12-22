@@ -5,12 +5,13 @@ import math
 import threading
 import time
 from collections import deque
+from dataclasses import replace
 from pathlib import Path
 
 from .integrators import STEPS
 from .model import allocate, make_derivative
 from .pid import PID, manual_control
-from .shared import Command, Config, State, hover_command, validate
+from .shared import Command, Config, Params, State, hover_command, validate
 
 MAX_PITCH = math.radians(85)   # the model is singular at 90 deg
 MAX_BACKLOG = 10               # periods; if later than this, skip releases
@@ -31,7 +32,9 @@ class FlightCore:
         self.config = config
         self.substeps = round(config.dt_control / config.dt_model)
         self._step = STEPS[config.method]
-        # The controller may be given wrong parameters on purpose, in tests.
+        # The vehicle can change in flight; the controller is not told, just as
+        # a real one would not know that a load was attached.
+        self.params = config.params
         self._controller_params = controller_params or config.params
         self._pid = PID(self._controller_params)
         self._auto = False
@@ -57,7 +60,7 @@ class FlightCore:
         """Integrate one control step with the current rotor speeds."""
         if self.crash:
             return
-        f = make_derivative(self.w2, self.config.params)
+        f = make_derivative(self.w2, self.params)
         for i in range(self.substeps):
             try:
                 s = self._step(f, self.s, self.config.dt_model)
@@ -75,14 +78,15 @@ class FlightCore:
                 return
         self._n += 1
 
-    def snapshot(self, status) -> State:
+    def snapshot(self, status, missed=0, skipped=0) -> State:
         s = self.s
         return State(
             t=self._n * self.config.dt_control,
             pos=s[0:3], vel=s[3:6], angles=s[6:9], rates=s[9:12],
             rotors=tuple(math.sqrt(v) for v in self.w2),
             status="crashed" if self.crash else status,
-            message=self.crash,
+            message=self.crash, params=self.params,
+            missed=missed, skipped=skipped,
         )
 
 
@@ -99,7 +103,9 @@ class Simulator:
         self._stop = threading.Event()
         self._thread = None
         self._log = deque(maxlen=LOG_LENGTH)
+        self._missed = 0
         self._skipped = 0
+        self._params = config.params
         self._command = hover_command(config.params)
         self._state = FlightCore(config).snapshot("stopped")
 
@@ -110,7 +116,9 @@ class Simulator:
         core = FlightCore(self.config)
         self._stop.clear()
         self._log.clear()
+        self._missed = 0
         self._skipped = 0
+        self.set_params(self.config.params)
         self.set_command(hover_command(self.config.params))
         self._publish(core.snapshot("running"))
         self._thread = threading.Thread(target=self._run, args=(core,),
@@ -128,11 +136,25 @@ class Simulator:
         with self._lock:
             self._command = command
 
+    def set_params(self, params: Params):
+        """Change the vehicle during the flight, until the next start().
+
+        The controller keeps the parameters from the start of the flight.
+        """
+        errors = validate(replace(self.config, params=params))
+        if errors:
+            raise ValueError("; ".join(errors))
+        with self._lock:
+            self._params = params
+
     def get_state(self) -> State:
         with self._lock:
             return self._state
 
     # --- the real-time task ---
+
+    def _snapshot(self, core, status):
+        return core.snapshot(status, self._missed, self._skipped)
 
     def _publish(self, state):
         with self._lock:
@@ -143,7 +165,7 @@ class Simulator:
             self._loop(core)
         except Exception as error:
             core.crash = f"Internal error: {error}"
-            self._publish(core.snapshot("crashed"))
+            self._publish(self._snapshot(core, "crashed"))
             raise
 
     def _loop(self, core):
@@ -155,18 +177,20 @@ class Simulator:
             if delay > 0:
                 time.sleep(delay)
             if self._stop.is_set():
-                self._publish(core.snapshot("stopped"))
+                self._publish(self._snapshot(core, "stopped"))
                 return
 
             start = time.perf_counter()
             core.advance()                    # the period that just ended
             if not core.crash:
                 with self._lock:
-                    command = self._command
+                    command, core.params = self._command, self._params
                 core.apply(command)           # rotor speeds for the next one
-            self._publish(core.snapshot("running"))
+            self._publish(self._snapshot(core, "running"))
             finish = time.perf_counter()
             self._log.append((release, start, finish))
+            if finish - release > period:
+                self._missed += 1             # visible in the next State
             if core.crash:
                 return
 
@@ -193,7 +217,7 @@ class Simulator:
         rows = self.timing_rows()
         summary = {"period_ms": self.config.dt_control * 1e3,
                    "releases": len(rows), "skipped": self._skipped,
-                   "missed": sum(r[3] > self.config.dt_control for r in rows)}
+                   "missed": self._missed}
         for i, name in ((1, "lateness"), (2, "execution"), (3, "response")):
             values = sorted(r[i] * 1e3 for r in rows) or [0.0]
             summary[name] = {

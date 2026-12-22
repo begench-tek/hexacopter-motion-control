@@ -62,6 +62,9 @@ class State:
     rotors: tuple                    # six rotor speeds, rad/s
     status: str                      # "stopped" | "running" | "crashed"
     message: str = ""                # why it crashed, for the user
+    params: Params = Params()        # vehicle now; may change during the flight
+    missed: int = 0                  # T1 deadlines missed since the start
+    skipped: int = 0                 # T1 releases dropped after a long gap
 
 
 def hover_command(params: Params) -> Command:

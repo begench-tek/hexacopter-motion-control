@@ -68,6 +68,24 @@ def test_integral_term_corrects_a_wrong_mass(monkeypatch):
     assert pd.s[2] < 9.8
 
 
+def test_heavier_vehicle_sinks_in_manual_mode():
+    core = FlightCore(Config())
+    core.params = replace(P, m=3.0)
+    fly(core, Command(HOVER), 1)
+    assert core.s[5] == pytest.approx(HOVER / 3.0 - P.g, rel=0.01)
+    assert core.s[2] == pytest.approx(10 - 0.87, abs=0.01)
+
+
+def test_auto_recovers_from_a_load_attached_in_flight():
+    core = FlightCore(Config())
+    command = Command(HOVER, auto=True, setpoint=(10, 0, 0, 0))
+    fly(core, command, 2)
+    core.params = replace(P, m=3.0)
+    lowest, _ = fly(core, command, 60)
+    assert 9 < lowest < 9.7
+    assert core.s[2] == pytest.approx(10, abs=0.02)
+
+
 def test_auto_recovers_from_a_bank():
     core = FlightCore(Config(pos0=(0, 0, 50)))
     core.s = core.s[:6] + (math.radians(60), math.radians(-40), 2.0, 1.0, -1.0, 1.0)

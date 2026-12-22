@@ -1,6 +1,7 @@
 """Tests of the T1 thread. Limits are loose, so a busy computer can pass."""
 
 import csv
+from dataclasses import replace
 import threading
 import time
 
@@ -38,6 +39,28 @@ def test_command_reaches_the_flight(sim):
     sim.set_command(Command(1.5 * HOVER))
     time.sleep(0.5)
     assert sim.get_state().vel[2] > 1
+
+
+def test_mass_change_in_flight_lasts_until_restart(sim):
+    sim.start()
+    time.sleep(0.2)
+    assert sim.get_state().vel[2] == pytest.approx(0, abs=1e-6)
+    sim.set_params(replace(Params(), m=3.0))
+    time.sleep(0.5)
+    state = sim.get_state()
+    assert state.params.m == 3.0 and state.vel[2] < -0.3
+    sim.start()
+    time.sleep(0.2)
+    state = sim.get_state()
+    assert state.params.m == 2.468 and state.vel[2] == pytest.approx(0, abs=1e-6)
+
+
+def test_invalid_mass_is_refused_in_flight(sim):
+    sim.start()
+    with pytest.raises(ValueError, match="m must"):
+        sim.set_params(replace(Params(), m=0.0))
+    time.sleep(0.1)
+    assert sim.get_state().params.m == 2.468
 
 
 def test_stop_and_restart(sim):
@@ -92,6 +115,7 @@ def test_one_slow_release_is_caught_up(sim, monkeypatch):
     sim.stop()
     summary = sim.timing_summary()
     assert summary["missed"] >= 4 and summary["skipped"] == 0
+    assert sim.get_state().missed == summary["missed"]
     assert sim.get_state().t == pytest.approx(1.0, abs=0.1)
 
 
