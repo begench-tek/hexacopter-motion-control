@@ -27,7 +27,7 @@ Bonus for an automatic controller: +10%.
 | R11 | Motion not limited by the window: the world has no edges | B |
 | R12 | Bonus (+10%): automatic controller, [1] Chapter 4 | A |
 | R13 | Report with all required sections | all |
-| R14 | One zip, `CMSE443-GroupXX-Submission.zip` (contents in section 10) | C |
+| R14 | One zip, `CMSE443-Group18-Submission.zip` (contents in section 10) | C |
 | R15 | Live demo and individual questions | all |
 
 ## 2. Architecture
@@ -69,40 +69,12 @@ maximum. Repeat on Windows with the full program before quoting any of this.
 
 Agreed first, so that all three can work in parallel. Changes need everyone's OK.
 
+The types `Params`, `Config`, `Command` and `State` are defined in
+`hmc/shared.py`, which is the reference. How to use the simulator is described in
+[SIMULATOR.md](SIMULATOR.md).
+
 ```python
-# hmc/shared.py
-@dataclass(frozen=True)
-class Params:
-    m: float = 2.468; l: float = 0.225; g: float = 9.81
-    k: float = 2.980e-6; b: float = 1.140e-7
-    Ixx: float = 4.856e-3; Iyy: float = 4.856e-3
-    Izz: float = 8.801e-3; Ir: float = 3.357e-5
-
-@dataclass(frozen=True)
-class Config:
-    params: Params = Params()
-    pos0: tuple = (0.0, 0.0, 10.0)   # m
-    vel0: tuple = (0.0, 0.0, 0.0)    # m/s
-    dt_model: float = 0.005          # s
-    dt_control: float = 0.020        # s
-    method: str = "rk4"              # "euler" | "rk4"
-
-@dataclass(frozen=True)
-class Command:                       # written by C, read by A
-    thrust: float                    # N
-    tau: tuple                       # (roll, pitch, yaw), N m
-    auto: bool = False               # True: PID follows the setpoint
-    setpoint: tuple = (10.0, 0.0, 0.0, 0.0)  # z, phi, theta, psi
-
-@dataclass(frozen=True)
-class State:                         # written by A, read by B
-    t: float
-    pos: tuple; vel: tuple           # m, m/s, inertial frame, z up
-    angles: tuple; rates: tuple      # rad, rad/s: (phi, theta, psi), (p, q, r)
-    rotors: tuple                    # six speeds, rad/s
-    status: str                      # "running" | "stopped" | "crashed"
-
-# hmc/simulator.py (A)
+# hmc/simulator.py (A), done
 class Simulator:
     def __init__(self, config: Config): ...
     def start(self) -> None: ...
@@ -116,8 +88,8 @@ class FlightView(QWidget):
 ```
 
 Units are SI and radians everywhere; convert to degrees only when drawing.
-Until the simulator exists, B and C use a fake one with the same methods that
-flies a circle.
+The real simulator is ready, so B and C can use it directly and no fake one is
+needed.
 
 ## 4. Files
 
@@ -127,7 +99,6 @@ flies a circle.
     hmc/integrators.py    A   euler_step, rk4_step
     hmc/simulator.py      A   T1 thread, timing log
     hmc/pid.py            A   bonus controller
-    hmc/fake_sim.py       B   circle-flying stand-in
     hmc/fpv.py            B   sky, ground, clouds, horizon
     hmc/view.py           B   flight data, vehicle image, table, parameters, T2
     hmc/setup_screen.py   C   parameter form and validation
@@ -137,7 +108,7 @@ flies a circle.
 
 ## 5. Design decisions
 
-Proposed; the team should confirm the first two before anyone starts coding.
+Decisions 1 and 2 were confirmed on 22 December.
 
 1. **Python with PySide6 (Qt).** Forms, tables, buttons, a frame timer and 2D
    drawing come in one library, and PyInstaller can package it. The cost is a
@@ -151,7 +122,7 @@ Proposed; the team should confirm the first two before anyone starts coding.
 3. **The bonus is a separate AUTO mode** that holds altitude and angles. The gains
    of [1] Table 3 (a PD controller) are the starting point: in the prototype they
    reached z = 5 m and angles (0.1, -0.1, 0.3) rad within 10 s at control steps of
-   5, 20 and 50 ms. The integral term is ours to add and tune.
+   5, 20 and 50 ms. The integral term is our addition.
 4. **Endless world.** Ground grid and clouds are generated around the current
    position, so there is no edge to reach.
 5. **Ground contact** at z = 0 and pitch near 90 deg end the flight as "crashed".
@@ -183,7 +154,7 @@ member could write their own modules), conclusion, references, source appendix.
 
 | Date | A | B | C | Done when |
 |---|---|---|---|---|
-| Tue 22 Dec | `shared.py`, model | fake simulator | repo set up, trial `.exe` of an empty Qt window | interfaces agreed |
+| Tue 22 Dec | `shared.py`, model | empty `FlightView` | repo set up, trial `.exe` of an empty Qt window | interfaces agreed |
 | Wed 23 Dec | Euler, RK4, tests | sky, ground, horizon | setup screen | model passes the tests below |
 | Thu 24 Dec | T1 thread, logs | flight data, table, vehicle | flight window, keyboard | **first flight with the real simulator** |
 | Fri 25 Dec | PID, plots | clouds, parameter panel | integration, `.exe` | every requirement works |
@@ -222,8 +193,7 @@ image detail. Do not cut the Windows `.exe` or the timing logs.
 
 ## 10. Submission checklist
 
-Only **one** member uploads. File name: `CMSE443-GroupXX-Submission.zip`, with XX
-replaced by our group number.
+Only **one** member uploads. File name: `CMSE443-Group18-Submission.zip`.
 
 - [ ] Report, with these sections:
   - [ ] Title: department, course, assignment, names and IDs, semester, year

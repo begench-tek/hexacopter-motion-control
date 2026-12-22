@@ -83,7 +83,7 @@ Hover check: `w = sqrt(m g / 6k)` = 1163.7 rad/s (about 11,110 rpm).
 
 ## Integration methods
 
-Checked with a prototype: free tumbling at hover thrust for 2 s, initial rates
+`python tools/plots.py integrators`: free tumbling at hover thrust for 2 s, initial rates
 (0.8, 0.6, 0.5) rad/s, position error against RK4 at 0.1 ms.
 
 | Step | Euler | RK4 |
@@ -94,4 +94,3 @@ Checked with a prototype: free tumbling at hover thrust for 2 s, initial rates
 | 5 ms | 0.073 m | 9.6e-11 m |
 
 Euler error halves with the step (order 1); RK4 falls about 16 times (order 4).
-The final program should reproduce this table for the testing chapter.
