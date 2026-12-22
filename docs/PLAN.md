@@ -1,7 +1,14 @@
 # Project plan
 
-Deadline: **Monday, 28 December 2026, 09:00**, zip uploaded to the Teams
-assignment. Late: -10% per work day. Our target is the evening of 27 December.
+Deadline: **Monday, 28 December 2026, 14:30**, on Teams, before the presentation
+starts. The task sheet says 09:00; the Teams assignment is the one that says
+14:30. Our target, the evening of 27 December, meets both.
+
+Presentation: **the same day, 14:30-16:20, room CMPE230**. Live demo, all members
+must attend, and each member is questioned and graded individually.
+
+The project is 20% of the course grade. Late: -10% per working day, at most -50%.
+Bonus for an automatic controller: +10%.
 
 ## 1. Requirements
 
@@ -20,7 +27,8 @@ assignment. Late: -10% per work day. Our target is the evening of 27 December.
 | R11 | Motion not limited by the window: the world has no edges | B |
 | R12 | Bonus (+10%): automatic controller, [1] Chapter 4 | A |
 | R13 | Report with all required sections | all |
-| R14 | Zip: report, sources, executable, user's guide | C |
+| R14 | One zip, `CMSE443-GroupXX-Submission.zip` (contents in section 10) | C |
+| R15 | Live demo and individual questions | all |
 
 ## 2. Architecture
 
@@ -180,8 +188,8 @@ member could write their own modules), conclusion, references, source appendix.
 | Thu 24 Dec | T1 thread, logs | flight data, table, vehicle | flight window, keyboard | **first flight with the real simulator** |
 | Fri 25 Dec | PID, plots | clouds, parameter panel | integration, `.exe` | every requirement works |
 | Sat 26 Dec | Windows timing run | fixes, screenshots | `.exe` on a clean PC | **feature freeze** |
-| Sun 27 Dec | report | report | report, zip | uploaded in the evening |
-| Mon 28 Dec | | | | 09:00 deadline, reserve only |
+| Sun 27 Dec | report, rehearsal | report, rehearsal | report, zip, rehearsal | uploaded in the evening |
+| Mon 28 Dec | demo | demo | demo | morning: check the demo laptop; 14:30 CMPE230 |
 
 If we fall behind, cut in this order: PID integral term, clouds detail, vehicle
 image detail. Do not cut the Windows `.exe` or the timing logs.
@@ -208,7 +216,30 @@ image detail. Do not cut the Windows `.exe` or the timing logs.
 | `.exe` problems found on the last day | build one on day 1, and again after each integration |
 | Slow drawing delays T1 through the interpreter lock | measure early; keep frames well under 50 ms; reduce scene detail |
 | Manual flight too hard to demonstrate | rate damping, hover key, AUTO mode |
+| Demo laptop or `.exe` fails on the day | bring a second laptop with the program tested, plus the zip on a USB stick |
+| A member cannot answer about another part | on 27 Dec each member explains their part to the other two |
 | Report left to the end | each member writes their section as the part is finished |
+
+## 10. Submission checklist
+
+Only **one** member uploads. File name: `CMSE443-GroupXX-Submission.zip`, with XX
+replaced by our group number.
+
+- [ ] Report, with these sections:
+  - [ ] Title: department, course, assignment, names and IDs, semester, year
+  - [ ] Introduction, stating each member's responsibilities
+  - [ ] Task definition
+  - [ ] Conceptual design
+  - [ ] Program implementation
+  - [ ] Testing, with screenshots
+  - [ ] User instructions
+  - [ ] Conclusion
+  - [ ] References
+  - [ ] Appendix: source code
+- [ ] Source code
+- [ ] Windows executable, libraries and any files needed to install and run
+- [ ] User's guide: how to install and run
+- [ ] Zip downloaded back from Teams, unpacked on another PC, program starts
 
 ## References
 
