@@ -76,8 +76,9 @@ Hover check: `w = sqrt(m g / 6k)` = 1163.7 rad/s (about 11,110 rpm).
 3. **Torque geometry.** For arms at 60 deg, the lever arms are sin 60 = 0.866 for
    roll and cos 60 = 1/2 for pitch. (28) uses sin 60, but (31) uses 3/4 and 1/4.
    We keep (31) because it is the assigned model and (48) is its exact inverse.
-   With the geometric factors, the same command gives 15% more roll torque and
-   27% less pitch torque than requested.
+   With the geometric factors, rotor speeds from (48) would give 15% more roll
+   torque and 20% more pitch torque than requested, and a yaw command would also
+   produce a pitch torque.
 4. **No air drag.** The model in [1] has none, so horizontal speed persists after
    levelling out. That is correct behaviour for this model, not a bug.
 
