@@ -10,7 +10,7 @@ dist/
 
 # Run-time logs
 logs/
-figures/
+/figures/
 
 # IDE / OS
 .idea/
