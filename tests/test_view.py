@@ -1,0 +1,129 @@
+"""Tests of the flight view, drawn into an image without a display."""
+
+import math
+import os
+import time
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6")
+
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtWidgets import QApplication
+
+from hmc import flight_window
+from hmc.flight_window import FlightWindow
+from hmc.shared import Config, State
+from hmc.view import FRAME_MS, FlightView, render
+
+W, H = 800, 600
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def state(angles=(0.0, 0.0, 0.0), pos=(0.0, 0.0, 10.0), status="running", **kw):
+    return State(t=1.0, pos=pos, vel=(1.0, 0.0, 0.0), angles=angles,
+                 rates=(0.0, 0.0, 0.0), rotors=(1163.7,) * 6, status=status, **kw)
+
+
+def draw(s):
+    image = QImage(W, H, QImage.Format_RGB32)
+    painter = QPainter(image)
+    render(painter, s, W, H)
+    painter.end()
+    return image
+
+
+def is_sky(image, x, y):
+    c = QColor(image.pixel(x, y))
+    return c.blue() > c.green() and c.blue() > c.red()
+
+
+def is_ground(image, x, y):
+    c = QColor(image.pixel(x, y))
+    return c.green() > c.blue() and c.green() > c.red()
+
+
+def test_level_flight_has_sky_above_and_ground_below(app):
+    image = draw(state())
+    assert is_sky(image, W // 2, 100)
+    assert is_ground(image, W // 2, H - 10)
+
+
+def test_tilted_camera_puts_the_horizon_below_the_centre(app):
+    """Tilt 15 deg: the level horizon is at 300 + 400 tan 15 = 407 px."""
+    image = draw(state())
+    assert is_sky(image, 200, 395)
+    assert is_ground(image, 200, 420)
+
+
+def test_roll_right_raises_the_right_end_of_the_horizon(app):
+    image = draw(state(angles=(0.3, 0.0, 0.0)))
+    assert is_ground(image, W - 20, 380)
+    assert is_sky(image, 20, 380)
+
+
+def test_steep_nose_up_shows_only_sky(app):
+    image = draw(state(angles=(0.0, math.radians(-80), 0.0)))
+    assert all(is_sky(image, x, y) for x in (100, 700) for y in (300, 590))
+
+
+def test_steep_nose_down_shows_only_ground(app):
+    image = draw(state(angles=(0.0, math.radians(80), 0.0)))
+    assert all(is_ground(image, x, y) for x in (100, 700) for y in (150, 590))
+
+
+@pytest.mark.parametrize("angles", [(math.pi, 0.0, 0.0), (2.0, 1.2, -3.0)])
+def test_upside_down_and_odd_attitudes_draw(app, angles):
+    draw(state(angles=angles))
+
+
+@pytest.mark.parametrize("status, message", [("crashed", "The hexacopter hit the ground."),
+                                             ("stopped", "")])
+def test_not_flying_draws(app, status, message):
+    draw(state(status=status, message=message))
+
+
+def test_a_frame_is_quick(app):
+    """T2 has 50 ms; drawing must leave most of it to T1 and to Qt."""
+    s = state(angles=(0.2, 0.1, 0.5))
+    draw(s)
+    start = time.perf_counter()
+    for _ in range(20):
+        draw(s)
+    per_frame = (time.perf_counter() - start) / 20
+    print(f"frame drawn in {per_frame * 1e3:.2f} ms")
+    assert per_frame < 0.020
+
+
+def test_view_takes_a_new_state_every_frame(app):
+    calls = []
+
+    def get_state():
+        calls.append(time.perf_counter())
+        return state(angles=(0.0, 0.0, 0.01 * len(calls)))
+
+    view = FlightView(get_state, Config())
+    view.resize(W, H)
+    view.show()
+    end = time.perf_counter() + 0.5
+    while time.perf_counter() < end:
+        QApplication.processEvents()
+        time.sleep(0.005)
+    frames = len(calls) - 1       # one call in the constructor
+    view.close()
+    assert 0.5 / (FRAME_MS / 1000) - 3 <= frames <= 0.5 / (FRAME_MS / 1000) + 1
+    assert view.state.angles[2] > 0
+
+
+def test_flight_window_uses_the_flight_view(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(flight_window, "log_dir", lambda: tmp_path)
+    w = FlightWindow(Config())
+    try:
+        assert isinstance(w.view, FlightView)
+    finally:
+        w.close()
