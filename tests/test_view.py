@@ -9,13 +9,14 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from hmc import flight_window
 from hmc.flight_window import FlightWindow
-from hmc.shared import Config, State
-from hmc.view import FRAME_MS, FlightView, render
+from hmc.shared import Config, Params, State
+from hmc.view import FRAME_MS, SAMPLE_PERIOD, FlightView, render
 
 W, H = 800, 600
 
@@ -127,3 +128,106 @@ def test_flight_window_uses_the_flight_view(app, tmp_path, monkeypatch):
         assert isinstance(w.view, FlightView)
     finally:
         w.close()
+
+
+# --- R8 history table and R9 parameters ---
+
+class FakeSim:
+    """get_state() returns whatever the test put in self.state."""
+
+    def __init__(self):
+        self.state = state(status="stopped")
+
+    def get_state(self):
+        return self.state
+
+
+def at(t, x=0.0, **kw):
+    return State(t=t, pos=(x, 0.0, 10.0), vel=(1.0, -0.001, 0.0), angles=(0.0, 0.0, 0.0),
+                 rates=(0.0, 0.0, 0.0), rotors=(1163.7,) * 6, status="running", **kw)
+
+
+def fly(view, sim, seconds, start=0.0):
+    """Feed the view one state per 50 ms frame, as T1 and T2 would."""
+    for i in range(round(seconds / 0.05) + 1):
+        t = start + i * 0.05
+        sim.state = at(t, x=t)
+        view.tick()
+
+
+@pytest.fixture
+def view_and_sim(app):
+    sim = FakeSim()
+    view = FlightView(sim.get_state, Config())
+    view._timer.stop()            # the test calls tick() itself
+    yield view, sim
+    view.close()
+
+
+def cell(view, row, column):
+    item = view.table.item(row, column)
+    return None if item is None else item.text()
+
+
+def test_history_keeps_the_last_ten_samples_newest_first(view_and_sim):
+    view, sim = view_and_sim
+    fly(view, sim, 8.0)
+    times = [s.t for s in view.history]
+    assert len(times) == 10
+    assert times == sorted(times, reverse=True)
+    assert all(a - b >= SAMPLE_PERIOD - 1e-9 for a, b in zip(times, times[1:]))
+    assert times[0] > 7.4
+
+
+def test_table_shows_the_history(view_and_sim):
+    view, sim = view_and_sim
+    fly(view, sim, 8.0)
+    newest = view.history[0]
+    assert cell(view, 0, 0) == f"{newest.t:.2f}"
+    assert cell(view, 0, 1) == f"{newest.pos[0]:.2f}"
+    assert cell(view, 0, 3) == "10.00"
+    assert cell(view, 0, 5) == "0.00"           # -0.001 is not shown as -0.00
+    assert cell(view, 9, 0) is not None
+
+
+def test_new_flight_clears_the_history(view_and_sim):
+    view, sim = view_and_sim
+    fly(view, sim, 8.0)
+    sim.state = at(0.0)                         # Start pressed: t back to 0
+    view.tick()
+    assert [s.t for s in view.history] == [0.0]
+    assert cell(view, 1, 0) is None
+
+
+def test_history_waits_while_stopped(view_and_sim):
+    """A stopped flight keeps its last state: no new rows appear."""
+    view, sim = view_and_sim
+    fly(view, sim, 2.0)
+    rows = list(view.history)
+    for _ in range(20):
+        view.tick()
+    assert list(view.history) == rows
+
+
+def test_parameters_are_shown_and_a_mass_change_is_marked(view_and_sim):
+    view, sim = view_and_sim
+    text = view.params_label.text()
+    assert "Mass m: 2.468 kg" in text and "RK4" in text and "start" not in text
+    sim.state = at(1.0, params=Params(m=3.0))
+    view.tick()
+    text = view.params_label.text()
+    assert "Mass m: 3 kg" in text and "(start 2.468)" in text
+    assert "Arm length l: 0.225 m" in text
+
+
+def test_nothing_in_the_view_takes_the_keyboard(view_and_sim):
+    view, _ = view_and_sim
+    for widget in [view, *view.findChildren(QWidget)]:
+        assert widget.focusPolicy() == Qt.NoFocus
+
+
+def test_table_shows_all_rows_without_scrolling(view_and_sim):
+    view, _ = view_and_sim
+    view.show()
+    QApplication.processEvents()
+    assert view.table.viewport().height() >= view.table.verticalHeader().length()

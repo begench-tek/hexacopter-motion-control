@@ -1,24 +1,35 @@
-"""The flight view: the frame loop T2 and everything drawn in it.
+"""The flight view: the frame loop T2 and everything shown in it.
 
-FPV scene (hmc/fpv.py) with the vehicle panel (hmc/vehicle.py) in the top
-right corner.
+    +--------------------------------------+
+    | Scene: FPV (hmc/fpv.py),   vehicle   |
+    | readout, nose marker       panel     |
+    +---------------------------+----------+
+    | last 10 positions and     | system   |
+    | velocities (R8)           | params   |
+    +---------------------------+----------+
 
 FlightView is created by the flight window (hmc/flight_window.py) with the
-simulator's get_state. Every FRAME_MS a timer takes the newest State and asks
-Qt to repaint; paintEvent then draws that one snapshot, so all parts of a
-frame show the same moment. Keys are handled by the flight window, not here.
+simulator's get_state. Every FRAME_MS a timer takes the newest State; the
+scene draws that one snapshot, so all parts of a frame show the same moment.
+Keys are handled by the flight window, not here.
 """
 
+from collections import deque
 from math import hypot
 
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
+)
 
 from . import fpv, vehicle
 from .camera import apply, fpv_camera, rotation
 
 FRAME_MS = 50                     # T2 period, R10
+HISTORY_ROWS = 10                 # R8
+SAMPLE_PERIOD = 0.5               # s of simulated time between table rows
 NOSE_DISTANCE = 1000.0            # m; far away, so the marker shows a direction
 TEXT = QColor("#ffffff")
 SHADOW = QColor(0, 0, 0, 160)
@@ -96,29 +107,124 @@ def draw_status(painter, state, width, height):
     painter.drawText(rect, Qt.AlignCenter | Qt.TextWordWrap, text)
 
 
+class Scene(QWidget):
+    """The drawing area. Draws self.state with render()."""
+
+    def __init__(self, state):
+        super().__init__()
+        self.state = state
+        self.setMinimumSize(640, 400)
+        # paintEvent covers every pixel, so Qt need not clear the widget first.
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        render(painter, self.state, self.width(), self.height())
+        painter.end()
+
+
 class FlightView(QWidget):
-    """FPV scene of the flight, refreshed every FRAME_MS (task T2)."""
+    """Scene, history table and parameters, refreshed every FRAME_MS (task T2)."""
 
     def __init__(self, get_state, config, parent=None):
         super().__init__(parent)
         self.get_state = get_state
         self.config = config
         self.state = get_state()
-        self.setMinimumSize(640, 480)
-        self.setFocusPolicy(Qt.NoFocus)
-        # paintEvent covers every pixel, so Qt need not clear the widget first.
-        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.history = deque(maxlen=HISTORY_ROWS)   # newest first
+        self._last_t = self.state.t
+        self._shown_params = None
+
+        self.scene = Scene(self.state)
+
+        # R8: last positions and velocities, one row per SAMPLE_PERIOD.
+        self.table = QTableWidget(HISTORY_ROWS, 7)
+        self.table.setHorizontalHeaderLabels(
+            ["t (s)", "x (m)", "y (m)", "z (m)", "vx (m/s)", "vy (m/s)", "vz (m/s)"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # Rows just taller than the text; the table just tall enough for all.
+        self.table.verticalHeader().setDefaultSectionSize(
+            self.table.fontMetrics().height() + 4)
+        row = self.table.verticalHeader().defaultSectionSize()
+        self.table.setFixedHeight(self.table.horizontalHeader().sizeHint().height()
+                                  + HISTORY_ROWS * row + 2 * self.table.frameWidth())
+        history_box = QGroupBox(f"Last {HISTORY_ROWS} positions and velocities, "
+                                f"every {SAMPLE_PERIOD:g} s")
+        QVBoxLayout(history_box).addWidget(self.table)
+
+        # R9: current system parameters.
+        self.params_label = QLabel()
+        self.params_label.setTextFormat(Qt.RichText)
+        self.params_label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        params_box = QGroupBox("System parameters")
+        QVBoxLayout(params_box).addWidget(self.params_label)
+
+        bottom = QHBoxLayout()
+        bottom.addWidget(history_box, 3)
+        bottom.addWidget(params_box, 2)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.scene, 1)
+        layout.addLayout(bottom)
+
+        # Keys fly the vehicle, so nothing here may take the keyboard focus.
+        for widget in [self, *self.findChildren(QWidget)]:
+            widget.setFocusPolicy(Qt.NoFocus)
+
+        self.tick()
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.timeout.connect(self.tick)
         self._timer.start(FRAME_MS)
 
     def tick(self):
-        """One release of T2: take the newest state and schedule a repaint."""
-        self.state = self.get_state()
-        self.update()
+        """One release of T2: take the newest state and show it."""
+        state = self.get_state()
+        self.state = state
+        self.scene.state = state
+        self.scene.update()           # Qt calls Scene.paintEvent soon after
 
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        render(painter, self.state, self.width(), self.height())
-        painter.end()
+        # A new flight starts again at t = 0: forget the old one.
+        if state.t < self._last_t:
+            self.history.clear()
+        self._last_t = state.t
+        if not self.history or state.t >= self.history[0].t + SAMPLE_PERIOD:
+            self.history.appendleft(state)
+            self._show_history()
+
+        # Parameters change rarely (mass in flight, new start): redraw only then.
+        if state.params != self._shown_params:
+            self._shown_params = state.params
+            self._show_params(state.params)
+
+    def _show_history(self):
+        self.table.clearContents()
+        for row, s in enumerate(self.history):
+            for column, value in enumerate((s.t, *s.pos, *s.vel)):
+                # + 0.0 turns -0.0 into 0.0, so the table shows no "-0.00".
+                item = QTableWidgetItem(f"{round(value, 2) + 0.0:.2f}")
+                item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self.table.setItem(row, column, item)
+
+    def _show_params(self, p):
+        """Vehicle parameters now; values changed since the start are orange."""
+        start = self.config.params
+        rows = [("Mass m", "m", "kg"), ("Arm length l", "l", "m"), ("Gravity g", "g", "m/s²"),
+                ("Lift k", "k", "N s²"), ("Drag b", "b", "N m s²"), ("Ixx", "Ixx", "kg m²"),
+                ("Iyy", "Iyy", "kg m²"), ("Izz", "Izz", "kg m²"), ("Rotor Ir", "Ir", "kg m²")]
+        lines = []
+        for label, name, unit in rows:
+            value = getattr(p, name)
+            text = f"{label}: {value:.4g} {unit}"
+            if value != getattr(start, name):
+                text = f"<span style='color:#e65100'><b>{text}</b> " \
+                       f"(start {getattr(start, name):.4g})</span>"
+            lines.append(text)
+        c = self.config
+        lines.append(f"Method: {c.method.upper()}")
+        lines.append(f"Modelling step: {c.dt_model * 1e3:g} ms, "
+                     f"control step: {c.dt_control * 1e3:g} ms")
+        self.params_label.setText("<br>".join(lines))
