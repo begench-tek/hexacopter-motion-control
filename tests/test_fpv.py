@@ -12,10 +12,7 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
 from hmc import fpv
-from hmc.fpv import (
-    GRID_LINES, GRID_MAX_HEIGHT, GRID_STEP, TREE_RADIUS, cell_random,
-    grid_lines, grid_spacing, minor_alpha, trees_near,
-)
+from hmc.fpv import GRID_LINES, GRID_MAX_HEIGHT, TREE_RADIUS, grid_lines, grid_spacing, trees_near
 from hmc.shared import State
 from hmc.view import render
 
@@ -44,19 +41,10 @@ def test_grid_gets_coarser_with_altitude(z, spacing):
 
 
 def test_spacing_never_shrinks_while_climbing():
-    spacings = [grid_spacing(z / 10) for z in range(1, 20000)]
+    heights = [z / 10 for z in range(1, 20000)]
+    spacings = [grid_spacing(z) for z in heights]
     assert spacings == sorted(spacings)
-    assert all(z / 10 / s <= GRID_MAX_HEIGHT for z, s in zip(range(1, 20000), spacings))
-
-
-def test_switching_grid_does_not_make_lines_jump():
-    """Just below a switch the minor lines have gone; just above it the
-    surviving lines are the new minor lines, at full strength."""
-    for switch in (30.0, 150.0, 750.0):
-        below, above = grid_spacing(switch), grid_spacing(switch + 1e-6)
-        assert above == below * GRID_STEP
-        assert minor_alpha(switch, below) == pytest.approx(0.0)
-        assert minor_alpha(switch + 1e-6, above) == pytest.approx(1.0)
+    assert all(z / s <= GRID_MAX_HEIGHT for z, s in zip(heights, spacings))
 
 
 @pytest.mark.parametrize("x, y", [(0.0, 0.0), (12345.6, -98765.4), (-3e6, 2e6)])
@@ -64,55 +52,42 @@ def test_grid_is_around_the_vehicle_anywhere(x, y):
     """No edge: wherever the vehicle is, lines run close by in both directions."""
     lines = grid_lines(x, y, 10.0)
     assert len(lines) == 2 * (2 * GRID_LINES + 1)
-    along_y = [a[0] for a, b, _ in lines if a[0] == b[0]]
-    along_x = [a[1] for a, b, _ in lines if a[1] == b[1]]
+    along_y = [a[0] for a, b in lines if a[0] == b[0]]
+    along_x = [a[1] for a, b in lines if a[1] == b[1]]
     assert min(abs(gx - x) for gx in along_y) <= 5.0
     assert min(abs(gy - y) for gy in along_x) <= 5.0
     assert min(along_y) < x - 250 and max(along_y) > x + 250
 
 
-def test_major_lines_are_on_multiples_of_five_spacings():
-    for a, b, major in grid_lines(3.0, 7.0, 10.0):
-        coordinate = a[0] if a[0] == b[0] else a[1]
-        assert major == (round(coordinate / 10.0) % 5 == 0)
-
-
-def test_cell_random_is_fixed_and_spread():
-    values = [cell_random(ix, iy, 0) for ix in range(-30, 30) for iy in range(-30, 30)]
-    assert values == [cell_random(ix, iy, 0) for ix in range(-30, 30)
-                      for iy in range(-30, 30)]
-    assert all(0.0 <= v < 1.0 for v in values)
-    assert 0.4 < sum(v < 0.5 for v in values) / len(values) < 0.6
-
-
 def test_trees_stay_where_they_are():
-    """Fly 1 km away and back: the same trees are at the same places."""
+    """Fly 1 km away and back: the same trees are at the same places, even
+    when they have to be made again."""
     here = set(trees_near(100.0, 50.0))
     trees_near(1100.0, 50.0)
     assert set(trees_near(100.0, 50.0)) == here
-    # Seen from a nearby point, the trees in the overlap are the same ones.
-    there = set(trees_near(130.0, 50.0))
-    overlap = {t for t in here if abs(t[0] - 130.0) ** 2 + (t[1] - 50.0) ** 2
-               <= TREE_RADIUS ** 2}
-    assert overlap <= there
+    fpv._trees.clear()
+    assert set(trees_near(100.0, 50.0)) == here
 
 
-def test_trees_are_within_reach():
-    for tx, ty, height, radius in trees_near(-500.0, 777.0):
+def test_trees_are_within_reach_and_not_everywhere():
+    trees = trees_near(-500.0, 777.0)
+    for tx, ty, height in trees:
         assert (tx + 500) ** 2 + (ty - 777) ** 2 <= TREE_RADIUS ** 2
         assert 4.0 <= height <= 10.0
+    cells = 3.14 * TREE_RADIUS ** 2 / fpv.TREE_CELL ** 2
+    assert 0.3 * cells < len(trees) < 0.7 * cells
 
 
 def test_moving_forward_changes_the_picture(app):
-    """Before this commit the ground was plain; now the grid shows motion."""
     assert draw((0.0, 0.0, 10.0)) != draw((3.0, 0.0, 10.0))
 
 
-def test_grid_repeats_every_five_spacings(app, monkeypatch):
-    """Without trees, 50 m further on the picture is the same: the motion is
-    smooth and endless. (Major lines are every 5 spacings, so 10 m is not.)"""
+def test_grid_repeats_every_spacing(app, monkeypatch):
+    """Without trees, 10 m further on the picture is the same: the motion is
+    smooth and endless."""
     monkeypatch.setattr(fpv, "TREE_CHANCE", 0.0)
-    a, b = draw((5.0, 0.0, 10.0)), draw((55.0, 0.0, 10.0))
+    monkeypatch.setattr(fpv, "_trees", {})
+    a, b = draw((5.0, 0.0, 10.0)), draw((15.0, 0.0, 10.0))
     points = [(x, y) for x in range(0, W, 7) for y in range(0, H, 7)]
     same = sum(a.pixel(x, y) == b.pixel(x, y) for x, y in points)
     assert same / len(points) > 0.99
