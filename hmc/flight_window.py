@@ -480,6 +480,9 @@ class FlightWindow(QMainWindow):
         try:
             path = log_dir() / name
             self.sim.save_timing_log(path)
+            # T2's frame times beside it (member B's FlightView).
+            if hasattr(self.view, "save_frame_log"):
+                self.view.save_frame_log(log_dir() / name.replace("t1_", "t2_"))
         except OSError as error:
             self.statusBar().showMessage(f"Timing log not saved: {error}")
             return

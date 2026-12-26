@@ -231,3 +231,84 @@ def test_table_shows_all_rows_without_scrolling(view_and_sim):
     view.show()
     QApplication.processEvents()
     assert view.table.viewport().height() >= view.table.verticalHeader().length()
+
+
+# --- T2 frame timing ---
+
+def test_frames_are_logged_while_flying_only(view_and_sim):
+    view, sim = view_and_sim
+    sim.state = state(status="stopped")
+    for _ in range(5):
+        view.tick()
+    assert len(view.frames) == 0
+    fly(view, sim, 1.0)
+    assert len(view.frames) == 21
+    assert all(finish >= start for start, finish in view.frames)
+
+
+def test_new_flight_clears_the_frame_log(view_and_sim):
+    view, sim = view_and_sim
+    fly(view, sim, 1.0)
+    sim.state = at(0.0)
+    view.tick()
+    assert len(view.frames) == 1
+
+
+def test_frame_log_file(view_and_sim, tmp_path):
+    view, sim = view_and_sim
+    fly(view, sim, 1.0)
+    path = tmp_path / "t2.csv"
+    view.save_frame_log(path)
+    lines = path.read_text().splitlines()
+    assert lines[0] == "start_s,period_ms,work_ms,late"
+    assert len(lines) == 1 + len(view.frames)
+    first, second = lines[1].split(","), lines[2].split(",")
+    assert float(first[0]) == 0.0 and float(second[0]) > 0.0
+    assert float(second[1]) > 0.0 and float(second[2]) >= 0.0
+
+
+def test_stats_line_shows_frame_rate(view_and_sim):
+    view, sim = view_and_sim
+    assert view._stats() == ""
+    fly(view, sim, 1.0)
+    assert view._stats().startswith("frames ") and "ms each" in view._stats()
+
+
+def test_real_timer_gives_about_20_frames_per_second(app):
+    """R10, measured: the T2 timer releases about every 50 ms."""
+    sim = FakeSim()
+    sim.state = at(1.0)
+    view = FlightView(sim.get_state, Config())
+    view.resize(W, H)
+    view.show()
+    end = time.perf_counter() + 1.0
+    while time.perf_counter() < end:
+        QApplication.processEvents()
+        time.sleep(0.002)
+    view.close()
+    starts = [s for s, _ in view.frames]
+    periods = [b - a for a, b in zip(starts, starts[1:])]
+    mean = sum(periods) / len(periods)
+    print(f"T2: {len(starts)} frames, mean period {mean * 1e3:.1f} ms, "
+          f"max {max(periods) * 1e3:.1f} ms, "
+          f"work max {max(f - s for s, f in view.frames) * 1e3:.1f} ms")
+    assert 0.045 < mean < 0.055
+
+
+def test_flight_window_saves_the_t2_log_beside_t1(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(flight_window, "log_dir", lambda: tmp_path)
+    w = FlightWindow(Config())
+    w.show()
+    try:
+        w.start_flight()
+        end = time.perf_counter() + 0.5
+        while time.perf_counter() < end:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        w.stop_flight()
+    finally:
+        w.close()
+    t1, t2 = list(tmp_path.glob("t1_*.csv")), list(tmp_path.glob("t2_*.csv"))
+    assert len(t1) == 1 and len(t2) == 1
+    assert t2[0].name == t1[0].name.replace("t1_", "t2_")
+    assert len(t2[0].read_text().splitlines()) > 5

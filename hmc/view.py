@@ -14,8 +14,11 @@ scene draws that one snapshot, so all parts of a frame show the same moment.
 Keys are handled by the flight window, not here.
 """
 
+import csv
+import time
 from collections import deque
 from math import hypot
+from pathlib import Path
 
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
@@ -29,6 +32,8 @@ from .camera import apply, fpv_camera, rotation
 
 FRAME_MS = 50                     # T2 period, R10
 HISTORY_ROWS = 10                 # R8
+FRAME_LOG_LENGTH = 100_000        # frames kept for the log (over 1 h at 50 ms)
+STATS_FRAMES = 20                 # frames averaged for the on-screen frame rate
 SAMPLE_PERIOD = 0.5               # s of simulated time between table rows
 NOSE_DISTANCE = 1000.0            # m; far away, so the marker shows a direction
 TEXT = QColor("#ffffff")
@@ -36,17 +41,18 @@ SHADOW = QColor(0, 0, 0, 160)
 CRASH = QColor("#ff5252")
 
 
-def render(painter, state, width, height):
+def render(painter, state, width, height, stats=""):
     """Draw one frame of state on a width x height area.
 
-    Kept outside the widget so that tests can draw into an image.
+    stats is a line about T2's own timing, shown under the readout. Kept
+    outside the widget so that tests can draw into an image.
     """
     painter.setRenderHint(QPainter.Antialiasing)
     camera = fpv_camera(state.pos, state.angles, width, height)
     fpv.draw(painter, camera, width, height)
     draw_nose(painter, camera, state)
     vehicle.draw(painter, state, width)
-    draw_readout(painter, state)
+    draw_readout(painter, state, stats)
     draw_status(painter, state, width, height)
 
 
@@ -66,8 +72,8 @@ def draw_nose(painter, camera, state):
                           QPointF(x + 22, y)])
 
 
-def draw_readout(painter, state):
-    """Time, altitude, speed and missed deadlines in the top left corner."""
+def draw_readout(painter, state, stats):
+    """Time, altitude, speed, missed deadlines and frame timing, top left."""
     font = QFont()
     font.setFamilies(["Consolas", "Courier New", "monospace"])
     font.setStyleHint(QFont.Monospace)
@@ -77,7 +83,8 @@ def draw_readout(painter, state):
     lines = [f"t {state.t:7.1f} s",
              f"altitude {state.pos[2]:7.1f} m",
              f"speed {speed:6.1f} m/s",
-             f"missed deadlines {state.missed}"]
+             f"missed deadlines {state.missed}",
+             stats]
     # White text with a dark shadow, readable on sky and ground.
     for i, line in enumerate(lines):
         y = 20 + 16 * i
@@ -113,13 +120,14 @@ class Scene(QWidget):
     def __init__(self, state):
         super().__init__()
         self.state = state
+        self.stats = ""
         self.setMinimumSize(640, 400)
         # paintEvent covers every pixel, so Qt need not clear the widget first.
         self.setAttribute(Qt.WA_OpaquePaintEvent)
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        render(painter, self.state, self.width(), self.height())
+        render(painter, self.state, self.width(), self.height(), self.stats)
         painter.end()
 
 
@@ -132,6 +140,7 @@ class FlightView(QWidget):
         self.config = config
         self.state = get_state()
         self.history = deque(maxlen=HISTORY_ROWS)   # newest first
+        self.frames = deque(maxlen=FRAME_LOG_LENGTH)   # (start, finish) of each frame
         self._last_t = self.state.t
         self._shown_params = None
 
@@ -181,15 +190,19 @@ class FlightView(QWidget):
         self._timer.start(FRAME_MS)
 
     def tick(self):
-        """One release of T2: take the newest state and show it."""
+        """One release of T2: take the newest state and show it.
+
+        The time from start to finish is the frame's whole work, logged for the
+        timing analysis while the vehicle flies.
+        """
+        start = time.perf_counter()
         state = self.get_state()
         self.state = state
-        self.scene.state = state
-        self.scene.update()           # Qt calls Scene.paintEvent soon after
 
         # A new flight starts again at t = 0: forget the old one.
         if state.t < self._last_t:
             self.history.clear()
+            self.frames.clear()
         self._last_t = state.t
         if not self.history or state.t >= self.history[0].t + SAMPLE_PERIOD:
             self.history.appendleft(state)
@@ -199,6 +212,35 @@ class FlightView(QWidget):
         if state.params != self._shown_params:
             self._shown_params = state.params
             self._show_params(state.params)
+
+        self.scene.state = state
+        self.scene.stats = self._stats()
+        self.scene.repaint()          # draws now, so the time below includes it
+        if state.status == "running":
+            self.frames.append((start, time.perf_counter()))
+
+    def _stats(self):
+        """Frame rate and work per frame over the last STATS_FRAMES frames."""
+        recent = list(self.frames)[-STATS_FRAMES:]
+        if len(recent) < 2:
+            return ""
+        period = (recent[-1][0] - recent[0][0]) / (len(recent) - 1)
+        work = sum(f - s for s, f in recent) / len(recent)
+        return f"frames {1 / period:4.1f}/s, {work * 1e3:4.1f} ms each"
+
+    def save_frame_log(self, path):
+        """Write one line per frame of the flight: when it started, the time
+        since the frame before (period), and how long its work took."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rows = list(self.frames)
+        with path.open("w", newline="") as file:
+            writer = csv.writer(file)
+            writer.writerow(["start_s", "period_ms", "work_ms", "late"])
+            for i, (s, f) in enumerate(rows):
+                period = (s - rows[i - 1][0]) * 1e3 if i else 0.0
+                writer.writerow([f"{s - rows[0][0]:.6f}", f"{period:.3f}",
+                                 f"{(f - s) * 1e3:.3f}", int(f - s > FRAME_MS / 1e3)])
 
     def _show_history(self):
         self.table.clearContents()
