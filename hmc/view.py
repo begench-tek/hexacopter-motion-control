@@ -1,5 +1,8 @@
 """The flight view: the frame loop T2 and everything drawn in it.
 
+FPV scene (hmc/fpv.py) with the vehicle panel (hmc/vehicle.py) in the top
+right corner.
+
 FlightView is created by the flight window (hmc/flight_window.py) with the
 simulator's get_state. Every FRAME_MS a timer takes the newest State and asks
 Qt to repaint; paintEvent then draws that one snapshot, so all parts of a
@@ -12,7 +15,7 @@ from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from . import fpv
+from . import fpv, vehicle
 from .camera import apply, fpv_camera, rotation
 
 FRAME_MS = 50                     # T2 period, R10
@@ -31,6 +34,7 @@ def render(painter, state, width, height):
     camera = fpv_camera(state.pos, state.angles, width, height)
     fpv.draw(painter, camera, width, height)
     draw_nose(painter, camera, state)
+    vehicle.draw(painter, state, width)
     draw_readout(painter, state)
     draw_status(painter, state, width, height)
 
@@ -51,14 +55,6 @@ def draw_nose(painter, camera, state):
                           QPointF(x + 22, y)])
 
 
-def _text(painter, x, y, text):
-    """White text with a dark shadow, readable on sky and ground."""
-    painter.setPen(SHADOW)
-    painter.drawText(QPointF(x + 1, y + 1), text)
-    painter.setPen(TEXT)
-    painter.drawText(QPointF(x, y), text)
-
-
 def draw_readout(painter, state):
     """Time, altitude, speed and missed deadlines in the top left corner."""
     font = QFont()
@@ -71,8 +67,13 @@ def draw_readout(painter, state):
              f"altitude {state.pos[2]:7.1f} m",
              f"speed {speed:6.1f} m/s",
              f"missed deadlines {state.missed}"]
+    # White text with a dark shadow, readable on sky and ground.
     for i, line in enumerate(lines):
-        _text(painter, 10, 20 + 16 * i, line)
+        y = 20 + 16 * i
+        painter.setPen(SHADOW)
+        painter.drawText(QPointF(11, y + 1), line)
+        painter.setPen(TEXT)
+        painter.drawText(QPointF(10, y), line)
 
 
 def draw_status(painter, state, width, height):
