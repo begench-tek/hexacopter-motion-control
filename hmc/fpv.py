@@ -1,10 +1,11 @@
-"""The first-person scene (R6, R11): sky, ground, horizon, grid and trees.
+"""The first-person scene (R6, R11): sky, clouds, ground, horizon, grid, trees.
 
 Draws with QPainter what a Camera from hmc.camera sees. The horizon comes from
 the camera, so it is exact for any attitude, upside down included.
 
 The world has no edges (R11): the grid is made around the current position
-every frame, and the trees are made cell by cell as the vehicle comes near.
+every frame, and trees and clouds are made cell by cell as the vehicle comes
+near.
 """
 
 import random
@@ -32,13 +33,20 @@ TREE_CHANCE = 0.5
 TRUNK = QColor("#5d4037")
 CANOPY = QColor("#2e6b2a")
 
+CLOUD_CELL = 300.0                # m; at most one cloud per cell
+CLOUD_RADIUS = 1500.0             # m; no clouds drawn further away
+CLOUD_CHANCE = 0.4
+CLOUD = QColor(255, 255, 255, 210)
+
 _trees = {}                       # (ix, iy) -> (x, y, height) or None, see trees_near()
+_clouds = {}                      # (ix, iy) -> list of puffs or None, see clouds_near()
 
 
 def draw(painter, camera, width, height):
     """Everything the camera sees, back to front."""
     frame = horizon_frame(camera, width, height)
     draw_sky_ground(painter, camera, frame, width, height)
+    draw_clouds(painter, camera)
     draw_grid(painter, camera, frame)
     draw_trees(painter, camera)
 
@@ -205,3 +213,51 @@ def draw_trees(painter, camera):
         painter.setBrush(crown)
         size = camera.focal * 0.25 * h / depth
         painter.drawEllipse(QPointF(*camera.project((tx, ty, 0.75 * h))), size, size)
+
+
+# --- clouds ---
+
+def clouds_near(x, y):
+    """Cloud puffs (x, y, z, radius) of the clouds within CLOUD_RADIUS of (x, y).
+
+    Made like the trees: the sky is cut into CLOUD_CELL squares with at most one
+    cloud each, made once from a generator seeded with the cell's number. A
+    cloud is 4 round puffs around a centre 80 to 160 m high.
+    """
+    n = ceil(CLOUD_RADIUS / CLOUD_CELL)
+    cx, cy = int(x // CLOUD_CELL), int(y // CLOUD_CELL)
+    puffs = []
+    for ix in range(cx - n, cx + n + 1):
+        for iy in range(cy - n, cy + n + 1):
+            if (ix, iy) not in _clouds:
+                rng = random.Random(f"cloud {ix} {iy}")
+                cloud = None
+                if rng.random() < CLOUD_CHANCE:
+                    centre = ((ix + rng.random()) * CLOUD_CELL,
+                              (iy + rng.random()) * CLOUD_CELL,
+                              80.0 + 80.0 * rng.random())
+                    cloud = [(centre[0] + rng.uniform(-40, 40),
+                              centre[1] + rng.uniform(-40, 40),
+                              centre[2] + rng.uniform(-5, 5),
+                              rng.uniform(20, 35)) for _ in range(4)]
+                _clouds[(ix, iy)] = cloud
+            cloud = _clouds[(ix, iy)]
+            if cloud is not None and hypot(cloud[0][0] - x, cloud[0][1] - y) <= CLOUD_RADIUS:
+                puffs.extend(cloud)
+    return puffs
+
+
+def draw_clouds(painter, camera):
+    """Each puff is a white circle that shrinks with distance; far clouds fade."""
+    x, y, _ = camera.pos
+    painter.setPen(Qt.NoPen)
+    for px, py, pz, r in clouds_near(x, y):
+        depth = camera.to_camera((px, py, pz))[2]
+        if depth < 1.0:
+            continue
+        color = QColor(CLOUD)
+        fade = 2.0 * (1.0 - hypot(px - x, py - y) / CLOUD_RADIUS)
+        color.setAlphaF(CLOUD.alphaF() * max(0.0, min(1.0, fade)))
+        painter.setBrush(color)
+        size = camera.focal * r / depth
+        painter.drawEllipse(QPointF(*camera.project((px, py, pz))), size, size)

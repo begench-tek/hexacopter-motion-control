@@ -83,10 +83,12 @@ def test_moving_forward_changes_the_picture(app):
 
 
 def test_grid_repeats_every_spacing(app, monkeypatch):
-    """Without trees, 10 m further on the picture is the same: the motion is
-    smooth and endless."""
+    """Without trees and clouds, 10 m further on the picture is the same: the
+    motion is smooth and endless."""
     monkeypatch.setattr(fpv, "TREE_CHANCE", 0.0)
     monkeypatch.setattr(fpv, "_trees", {})
+    monkeypatch.setattr(fpv, "CLOUD_CHANCE", 0.0)
+    monkeypatch.setattr(fpv, "_clouds", {})
     a, b = draw((5.0, 0.0, 10.0)), draw((15.0, 0.0, 10.0))
     points = [(x, y) for x in range(0, W, 7) for y in range(0, H, 7)]
     same = sum(a.pixel(x, y) == b.pixel(x, y) for x, y in points)
@@ -102,3 +104,30 @@ def test_a_frame_with_grid_and_trees_is_quick(app, z):
     per_frame = (time.perf_counter() - start) / 10
     print(f"z = {z:6.0f} m: frame drawn in {per_frame * 1e3:.2f} ms")
     assert per_frame < 0.020
+
+
+# --- clouds ---
+
+def test_clouds_stay_where_they_are():
+    here = sorted(fpv.clouds_near(0.0, 0.0))
+    fpv.clouds_near(5000.0, 0.0)
+    fpv._clouds.clear()
+    assert sorted(fpv.clouds_near(0.0, 0.0)) == here
+
+
+def test_clouds_are_up_in_the_sky_and_near():
+    puffs = fpv.clouds_near(1234.0, -567.0)
+    assert len(puffs) > 20
+    for px, py, pz, r in puffs:
+        assert 70.0 <= pz <= 170.0 and 20.0 <= r <= 35.0
+        assert (px - 1234) ** 2 + (py + 567) ** 2 <= (fpv.CLOUD_RADIUS + 60) ** 2
+
+
+def test_clouds_are_drawn_in_the_sky(app, monkeypatch):
+    """Level flight: the sky is above the horizon at y = 407."""
+    with_clouds = draw((0.0, 0.0, 10.0))
+    monkeypatch.setattr(fpv, "CLOUD_CHANCE", 0.0)
+    monkeypatch.setattr(fpv, "_clouds", {})
+    without = draw((0.0, 0.0, 10.0))
+    sky = [(x, y) for x in range(0, W, 5) for y in range(0, 400, 5)]
+    assert sum(with_clouds.pixel(x, y) != without.pixel(x, y) for x, y in sky) > 50
