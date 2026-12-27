@@ -6,13 +6,7 @@ A real-time simulator for flying a hexacopter by hand. It solves the vehicle's
 equations of motion with Euler and Runge-Kutta (RK4) methods and shows the
 flight as a first-person view, refreshed every 50 ms.
 
-**Status:** the simulator, its real-time thread and the PID controller work and are
-tested. The setup screen, flight window, keyboard control and `main.py` are in;
-until `hmc/view.py` exists the flight window shows the state as text.
 
-- [Project plan](docs/PLAN.md): requirements, architecture, interfaces, work split, schedule
-- [Mathematical model](docs/MODEL.md): equations, default parameters, corrections to the source
-- [Simulator guide](docs/SIMULATOR.md): how to use it from the GUI, timing, demo questions
 
 ## Development setup
 
