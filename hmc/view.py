@@ -17,7 +17,7 @@ Keys are handled by the flight window, not here.
 import csv
 import time
 from collections import deque
-from math import hypot
+from math import cos, hypot, sin
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, Qt, QTimer
@@ -35,7 +35,9 @@ HISTORY_ROWS = 10                 # R8
 FRAME_LOG_LENGTH = 100_000        # frames kept for the log (over 1 h at 50 ms)
 STATS_FRAMES = 20                 # frames averaged for the on-screen frame rate
 SAMPLE_PERIOD = 0.5               # s of simulated time between table rows
-NOSE_DISTANCE = 1000.0            # m; far away, so the marker shows a direction
+NOSE_DISTANCE = 1000.0            # m; far away, so the markers show a direction
+MIN_MARKER_SPEED = 0.3            # m/s; slower, the velocity marker is hidden
+VELOCITY = QColor("#00e676")
 TEXT = QColor("#ffffff")
 SHADOW = QColor(0, 0, 0, 160)
 CRASH = QColor("#ff5252")
@@ -51,6 +53,7 @@ def render(painter, state, width, height, stats=""):
     camera = fpv_camera(state.pos, state.angles, width, height)
     fpv.draw(painter, camera, width, height)
     draw_nose(painter, camera, state)
+    draw_velocity(painter, camera, state)
     vehicle.draw(painter, state, width)
     draw_readout(painter, state, stats)
     draw_status(painter, state, width, height)
@@ -72,6 +75,30 @@ def draw_nose(painter, camera, state):
                           QPointF(x + 22, y)])
 
 
+def draw_velocity(painter, camera, state):
+    """A green circle with wings where the vehicle is moving.
+
+    The W marker shows where the nose points, this one where the vehicle goes.
+    Both are points far away in their direction, projected like everything else.
+    It shows the direction only; how fast is in the readout. Below
+    MIN_MARKER_SPEED, or when moving backwards (behind the camera), it is hidden.
+    """
+    speed = hypot(*state.vel)
+    if speed < MIN_MARKER_SPEED:
+        return
+    ahead = tuple(p + v / speed * NOSE_DISTANCE for p, v in zip(state.pos, state.vel))
+    point = camera.project(ahead)
+    if point is None:             # moving backwards: the direction is behind the camera
+        return
+    x, y = point
+    painter.setPen(QPen(VELOCITY, 2))
+    painter.setBrush(Qt.NoBrush)
+    painter.drawEllipse(QPointF(x, y), 7, 7)
+    painter.drawLine(QPointF(x - 7, y), QPointF(x - 17, y))
+    painter.drawLine(QPointF(x + 7, y), QPointF(x + 17, y))
+    painter.drawLine(QPointF(x, y - 7), QPointF(x, y - 13))
+
+
 def draw_readout(painter, state, stats):
     """Time, altitude, speed, missed deadlines and frame timing, top left."""
     font = QFont()
@@ -80,9 +107,16 @@ def draw_readout(painter, state, stats):
     font.setPointSize(10)
     painter.setFont(font)
     speed = hypot(*state.vel)
+    # Speed along the nose's heading, to its right and up: zero forward and
+    # right means the vehicle has stopped, whichever way it has turned.
+    vx, vy, vz = state.vel
+    psi = state.angles[2]
+    forward = vx * cos(psi) + vy * sin(psi)
+    right = vx * sin(psi) - vy * cos(psi)
     lines = [f"t {state.t:7.1f} s",
              f"altitude {state.pos[2]:7.1f} m",
              f"speed {speed:6.1f} m/s",
+             f"  forward {forward:+5.1f}  right {right:+5.1f}  up {vz:+5.1f}",
              f"missed deadlines {state.missed}",
              stats]
     # White text with a dark shadow, readable on sky and ground.
