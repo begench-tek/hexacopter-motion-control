@@ -312,3 +312,41 @@ def test_flight_window_saves_the_t2_log_beside_t1(app, tmp_path, monkeypatch):
     assert len(t1) == 1 and len(t2) == 1
     assert t2[0].name == t1[0].name.replace("t1_", "t2_")
     assert len(t2[0].read_text().splitlines()) > 5
+
+
+# --- velocity marker ---
+
+def moving(vel, angles=(0.0, 0.0, 0.0)):
+    return State(t=1.0, pos=(0.0, 0.0, 10.0), vel=vel, angles=angles,
+                 rates=(0.0, 0.0, 0.0), rotors=(1163.7,) * 6, status="running")
+
+
+def marker_centre(vel, angles=(0.0, 0.0, 0.0)):
+    """Centre of the pixels that change when the vehicle moves, below the
+    readout and left of the vehicle panel."""
+    a, b = draw(moving(vel, angles)), draw(moving((0.0, 0.0, 0.0), angles))
+    changed = [(x, y) for x in range(0, 540) for y in range(150, H)
+               if a.pixel(x, y) != b.pixel(x, y)]
+    if not changed:
+        return None
+    xs, ys = [x for x, _ in changed], [y for _, y in changed]
+    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+
+def test_velocity_marker_shows_straight_ahead_on_the_horizon(app):
+    """Level flight along the nose: the direction is horizontal and straight
+    ahead, so the marker is at the centre of the horizon (y = 407)."""
+    x, y = marker_centre((5.0, 0.0, 0.0))
+    assert abs(x - 400) < 2 and abs(y - 404) < 5      # wings and top line: 3 px up
+
+
+def test_velocity_marker_moves_with_the_motion(app):
+    x, _ = marker_centre((10.0, -2.0, 0.0))         # drifting right (-y)
+    assert x > 470
+    _, y = marker_centre((10.0, 0.0, -2.0))         # sinking
+    assert y > 450
+
+
+def test_velocity_marker_is_hidden_when_slow_or_backwards(app):
+    assert marker_centre((0.1, 0.0, 0.0)) is None
+    assert marker_centre((-5.0, 0.0, 0.0)) is None
