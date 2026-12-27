@@ -20,3 +20,7 @@ logs/
 # Course material and papers: link to them, do not republish
 *.docx
 *.pdf
+
+# code explanations only for members 
+*.md
+!README.md
